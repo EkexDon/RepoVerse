@@ -1,0 +1,192 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { GalaxyScene } from "./galaxy-scene";
+import { repositories as mockRepos, type Repository } from "../lib/mock-data";
+import { fetchGitHubRepositories, fetchGitHubProfile, type GitHubProfile } from "../lib/github";
+
+const statusCopy: Record<Repository["activity"], string> = {
+  active: "Live signal",
+  steady: "Stable orbit",
+  frozen: "Cryogenic archive"
+};
+
+function Logo() {
+  return (
+    <a className="logo" href="#top" aria-label="RepoVerse home">
+      <span className="logo-glyph" aria-hidden="true"><i /><i /><i /><i /></span>
+      <span>REPO<span>VERSE</span></span>
+    </a>
+  );
+}
+
+function Icon({ name }: { name: "arrow" | "pause" | "play" | "crosshair" }) {
+  if (name === "arrow") return <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 16 16 4M8 4h8v8" /></svg>;
+  if (name === "crosshair") return <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="5" /><path d="M10 1v4M10 15v4M1 10h4M15 10h4" /></svg>;
+  if (name === "pause") return <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 5v10M14 5v10" /></svg>;
+  return <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m7 5 8 5-8 5Z" /></svg>;
+}
+
+function RepositoryRail({ repos, selectedId, onSelect }: { repos: Repository[]; selectedId: string; onSelect: (id: string) => void }) {
+  return (
+    <div className="repository-rail" role="toolbar" aria-label="Repository worlds">
+      {repos.map((repository, index) => (
+        <button
+          key={repository.id}
+          className={repository.id === selectedId ? "rail-item selected" : "rail-item"}
+          onClick={() => onSelect(repository.id)}
+          aria-pressed={repository.id === selectedId}
+        >
+          <span className="rail-index">{String(index + 1).padStart(2, "0")}</span>
+          <span className="rail-orb" style={{ "--repository-color": repository.languageColor } as React.CSSProperties} />
+          <span className="rail-copy"><b>{repository.name}</b><small>{repository.language} · {repository.stars} stars</small></span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function UniverseExperience() {
+  const [repos, setRepos] = useState<Repository[]>(mockRepos);
+  const [profile, setProfile] = useState<GitHubProfile | null>(null);
+  const [username, setUsername] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState(mockRepos[0].id);
+  const [entered, setEntered] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState(false);
+  const selected = useMemo(() => repos.find((repository) => repository.id === selectedId) ?? repos[0], [repos, selectedId]);
+
+  useEffect(() => {
+    const query = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const update = () => setReducedMotion(query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+
+  const handleFetch = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const trimmed = username.trim();
+    if (!trimmed) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const [profileData, repoData] = await Promise.all([
+        fetchGitHubProfile(trimmed),
+        fetchGitHubRepositories(trimmed),
+      ]);
+      if (repoData.length === 0) {
+        setError(`No public repositories found for "${trimmed}".`);
+        setLoading(false);
+        return;
+      }
+      setProfile(profileData);
+      setRepos(repoData);
+      setSelectedId(repoData[0].id);
+      setEntered(true);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Failed to fetch GitHub data.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const enterUniverse = () => {
+    setEntered(true);
+    window.setTimeout(() => document.querySelector<HTMLButtonElement>(".rail-item.selected")?.focus(), reducedMotion ? 0 : 900);
+  };
+
+  return (
+    <main id="top" className={`experience ${entered ? "entered" : ""}`}>
+      <section className="cinematic-stage" aria-labelledby="hero-title">
+        <div className="scene-layer" aria-hidden="true">
+          <GalaxyScene repositories={repos} selectedId={selectedId} entered={entered} paused={paused} reducedMotion={reducedMotion} onSelect={setSelectedId} />
+        </div>
+        <div className="grain" aria-hidden="true" />
+        <div className="scanline" aria-hidden="true" />
+
+        <header className="topbar">
+          <Logo />
+          <div className="system-status"><i /> SYSTEM ONLINE <span>07.19.26</span></div>
+          <nav aria-label="Primary navigation">
+            <button type="button" onClick={() => setEntered(false)}>Origin</button>
+            <button type="button" onClick={enterUniverse}>Universe</button>
+            <a href="#manifesto">Manifesto</a>
+          </nav>
+          <form className="username-form" onSubmit={handleFetch}>
+            <input
+              type="text"
+              className="username-input"
+              placeholder="GitHub username"
+              value={username}
+              onChange={(event) => setUsername(event.target.value)}
+              disabled={loading}
+              aria-label="GitHub username"
+              spellCheck={false}
+              autoComplete="off"
+            />
+            <button type="submit" className="connect-button" disabled={loading}>
+              {loading ? "Forging…" : <>Forge universe <Icon name="arrow" /></>}
+            </button>
+          </form>
+        </header>
+
+        <div className="coordinates" aria-hidden="true"><span>43.6532° N</span><span>79.3832° W</span></div>
+        <div className="side-mark side-mark-left" aria-hidden="true">RV / EXP-01</div>
+        <div className="side-mark side-mark-right" aria-hidden="true">SCROLL TO TRANSMIT</div>
+
+        <div className="hero-interface">
+          <p className="kicker"><span>001</span> Interactive developer universe</p>
+          <h1 id="hero-title"><span>CODE HAS</span><strong>GRAVITY.</strong></h1>
+          <p className="hero-copy">Every repository becomes a world. Every commit leaves a signal. Enter the living archive of what you build.</p>
+          {error && <p className="hero-error" role="alert">{error}</p>}
+          <div className="hero-actions">
+            <button className="enter-button" type="button" onClick={enterUniverse}>
+              <span className="enter-icon"><Icon name="crosshair" /></span>
+              <span><b>Enter universe</b><small>Initialize spatial system</small></span>
+              <Icon name="arrow" />
+            </button>
+            <div className="build-index"><span>BUILD INDEX</span><b>{String(repos.length * 497).padStart(5, "0")}</b><i /></div>
+          </div>
+        </div>
+
+        <div className="universe-hud" aria-hidden={!entered}>
+          <div className="hud-heading"><span>Personal universe</span><b>{profile?.name ?? profile?.login ?? "UNKNOWN"}</b><small>{String(repos.length).padStart(2, "0")} repositories in orbit</small></div>
+          <aside className="repository-inspector" aria-live="polite">
+            <div className="inspector-signal"><i className={selected.activity} /> {statusCopy[selected.activity]}<span>R-{selected.id.slice(0, 3).toUpperCase()}</span></div>
+            <h2>{selected.name}</h2>
+            <p>{selected.description}</p>
+            <div className="language"><i style={{ backgroundColor: selected.languageColor }} />{selected.language}</div>
+            <dl>
+              <div><dt>Commits</dt><dd>{selected.commits}</dd></div>
+              <div><dt>Stars</dt><dd>{selected.stars}</dd></div>
+              <div><dt>Pull requests</dt><dd>{selected.pullRequests}</dd></div>
+            </dl>
+            <button type="button">Enter repository <Icon name="arrow" /></button>
+          </aside>
+          <RepositoryRail repos={repos} selectedId={selectedId} onSelect={setSelectedId} />
+        </div>
+
+        <div className="scene-toolbar">
+          <span>REAL-TIME ORBITAL ENGINE</span>
+          <i />
+          <button type="button" onClick={() => setPaused((value) => !value)} aria-pressed={paused}><Icon name={paused ? "play" : "pause"} /> {paused ? "Resume" : "Pause"}</button>
+          <span className="fps">60 FPS</span>
+        </div>
+        <div className="webgl-fallback" role="status">Spatial system unavailable. Repository controls remain accessible below.</div>
+      </section>
+
+      <section id="manifesto" className="manifesto" aria-labelledby="manifesto-title">
+        <p className="section-code">02 / THE SYSTEM</p>
+        <h2 id="manifesto-title">YOUR HISTORY,<br /><em>WITH MASS.</em></h2>
+        <div className="manifesto-grid">
+          <article><span>01</span><h3>Living worlds</h3><p>Repositories orbit according to momentum. Active work burns brighter. Dormant projects freeze in deep space.</p></article>
+          <article><span>02</span><h3>Physical history</h3><p>Commits become energy. Pull requests become satellites. Every action changes the system around it.</p></article>
+          <article><span>03</span><h3>Reactive space</h3><p>Your pointer bends the field. Selection changes camera gravity. Motion is part of the information architecture.</p></article>
+        </div>
+      </section>
+    </main>
+  );
+}

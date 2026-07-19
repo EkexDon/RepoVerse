@@ -1,0 +1,150 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum ConnectionStatus {
+  ACTIVE
+  REVOKED
+  ERROR
+}
+
+enum SyncJobState {
+  QUEUED
+  RUNNING
+  RETRYING
+  COMPLETE
+  FAILED
+  CANCELLED
+}
+
+enum ProfileVisibility {
+  PRIVATE
+  UNLISTED
+  PUBLIC
+}
+
+model User {
+  id        String    @id @default(cuid())
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+  identities Identity[]
+  sessions   Session[]
+}
+
+model Identity {
+  id             String   @id @default(cuid())
+  userId         String
+  provider       String
+  providerUserId String
+  login          String
+  displayName    String?
+  avatarUrl      String?
+  email          String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  connection     OAuthConnection?
+  profile        Profile?
+
+  @@unique([provider, providerUserId])
+  @@index([userId])
+}
+
+model OAuthConnection {
+  id              String           @id @default(cuid())
+  identityId      String           @unique
+  tokenCiphertext String
+  scopes          String[]
+  status          ConnectionStatus @default(ACTIVE)
+  connectedAt     DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  revokedAt       DateTime?
+  identity        Identity         @relation(fields: [identityId], references: [id], onDelete: Cascade)
+  syncJobs        SyncJob[]
+}
+
+model Session {
+  id        String   @id
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Profile {
+  id               String            @id @default(cuid())
+  identityId       String            @unique
+  handle           String            @unique
+  name             String?
+  bio              String?
+  avatarUrl         String?
+  visibility        ProfileVisibility @default(PRIVATE)
+  aggregateVersion Int               @default(0)
+  totalStars        Int               @default(0)
+  totalForks        Int               @default(0)
+  totalRepositories Int               @default(0)
+  lastSyncedAt      DateTime?
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+  identity          Identity          @relation(fields: [identityId], references: [id], onDelete: Cascade)
+  repositories      Repository[]
+
+  @@index([visibility, updatedAt])
+}
+
+model Repository {
+  id                String   @id @default(cuid())
+  profileId         String
+  providerRepoId    String   @unique
+  name              String
+  fullName          String
+  description       String?
+  url               String
+  primaryLanguage   String?
+  primaryColor      String?
+  stars             Int      @default(0)
+  forks             Int      @default(0)
+  openIssues        Int      @default(0)
+  sizeKb            Int      @default(0)
+  isFork             Boolean  @default(false)
+  isArchived         Boolean  @default(false)
+  isPrivate          Boolean  @default(false)
+  pushedAt           DateTime?
+  providerCreatedAt DateTime?
+  providerUpdatedAt DateTime?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  profile            Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId, pushedAt(sort: Desc)])
+}
+
+model SyncJob {
+  id             String       @id @default(cuid())
+  connectionId   String
+  state          SyncJobState @default(QUEUED)
+  stage          String       @default("queued")
+  progress       Int          @default(0)
+  attempts       Int          @default(0)
+  nextAttemptAt  DateTime     @default(now())
+  startedAt      DateTime?
+  completedAt    DateTime?
+  errorCode      String?
+  errorMessage   String?
+  rateLimitReset DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  connection     OAuthConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+
+  @@index([state, nextAttemptAt])
+  @@index([connectionId, createdAt(sort: Desc)])
+}

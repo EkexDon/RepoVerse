@@ -1,0 +1,23 @@
+{
+  "name": "gitforge",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "npm@10.9.2",
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace=@gitforge/web",
+    "dev:web": "npm run dev --workspace=@gitforge/web",
+    "dev:api": "npm run start:dev --workspace=@gitforge/api",
+    "dev:worker": "npm run dev --workspace=@gitforge/worker",
+    "build": "npm run build --workspaces --if-present",
+    "lint": "npm run lint --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "prisma:generate": "npm run prisma:generate --workspace=@gitforge/api",
+    "prisma:migrate": "npm run prisma:migrate --workspace=@gitforge/api"
+  },
+  "engines": {
+    "node": ">=20.11.0"
+  }
+}
