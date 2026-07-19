@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { GalaxyScene } from "./galaxy-scene";
 import { repositories as mockRepos, type Repository } from "../lib/mock-data";
-import { fetchGitHubRepositories, fetchGitHubProfile, type GitHubProfile } from "../lib/github";
+import { fetchGitHubRepositories, fetchGitHubProfile, fetchGitHubReadme, type GitHubProfile } from "../lib/github";
 
 const statusCopy: Record<Repository["activity"], string> = {
   active: "Live signal",
@@ -56,6 +56,10 @@ export function UniverseExperience() {
   const [entered, setEntered] = useState(false);
   const [paused, setPaused] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
+  const [readmeOpen, setReadmeOpen] = useState(false);
+  const [readmeContent, setReadmeContent] = useState<string | null>(null);
+  const [readmeLoading, setReadmeLoading] = useState(false);
+  const [readmeCache, setReadmeCache] = useState<Record<string, string>>({});
   const selected = useMemo(() => repos.find((repository) => repository.id === selectedId) ?? repos[0], [repos, selectedId]);
 
   useEffect(() => {
@@ -90,6 +94,24 @@ export function UniverseExperience() {
       setError(reason instanceof Error ? reason.message : "Failed to fetch GitHub data.");
     } finally {
       setLoading(false);
+    }
+  };
+
+  const openReadme = async () => {
+    if (readmeOpen) { setReadmeOpen(false); return; }
+    setReadmeOpen(true);
+    if (readmeCache[selected.fullName]) { setReadmeContent(readmeCache[selected.fullName]); return; }
+    setReadmeLoading(true);
+    setReadmeContent(null);
+    try {
+      const [owner, repo] = selected.fullName.split("/");
+      const content = await fetchGitHubReadme(owner, repo);
+      setReadmeCache((prev) => ({ ...prev, [selected.fullName]: content }));
+      setReadmeContent(content);
+    } catch {
+      setReadmeContent("Failed to load README.");
+    } finally {
+      setReadmeLoading(false);
     }
   };
 
@@ -164,8 +186,26 @@ export function UniverseExperience() {
               <div><dt>Stars</dt><dd>{selected.stars}</dd></div>
               <div><dt>Pull requests</dt><dd>{selected.pullRequests}</dd></div>
             </dl>
-            <button type="button">Enter repository <Icon name="arrow" /></button>
+            <div className="inspector-actions">
+              <button type="button" onClick={openReadme} aria-pressed={readmeOpen}>README <Icon name="arrow" /></button>
+              <button type="button">Enter repository <Icon name="arrow" /></button>
+            </div>
           </aside>
+          {readmeOpen && (
+            <aside className="readme-drawer" aria-live="polite">
+              <div className="readme-drawer-header">
+                <span>README · {selected.fullName}</span>
+                <button type="button" onClick={() => setReadmeOpen(false)} aria-label="Close README"><Icon name="crosshair" /></button>
+              </div>
+              <div className="readme-drawer-content">
+                {readmeLoading ? (
+                  <p className="readme-loading">Loading README…</p>
+                ) : (
+                  <pre>{readmeContent}</pre>
+                )}
+              </div>
+            </aside>
+          )}
           <RepositoryRail repos={repos} selectedId={selectedId} onSelect={setSelectedId} />
         </div>
 

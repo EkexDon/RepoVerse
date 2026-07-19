@@ -53,6 +53,7 @@ function sizeFor(stargazersCount: number): Repository["size"] {
 type GitHubRepo = {
   id: number;
   name: string;
+  full_name: string;
   description: string | null;
   language: string | null;
   stargazers_count: number;
@@ -83,6 +84,20 @@ export async function fetchGitHubProfile(username: string): Promise<GitHubProfil
   return response.json() as Promise<GitHubProfile>;
 }
 
+export async function fetchGitHubReadme(owner: string, repo: string): Promise<string> {
+  const response = await fetch(
+    `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/readme`,
+    { headers: { Accept: "application/vnd.github.v3+json" } },
+  );
+  if (response.status === 404) return "No README found for this repository.";
+  if (!response.ok) throw new Error(`GitHub API error: ${response.status}`);
+  const data = (await response.json()) as { content: string; encoding: string };
+  if (data.encoding === "base64") {
+    return atob(data.content.replace(/\n/g, ""));
+  }
+  return data.content;
+}
+
 export async function fetchGitHubRepositories(username: string): Promise<Repository[]> {
   const response = await fetch(
     `https://api.github.com/users/${encodeURIComponent(username)}/repos?per_page=100&sort=updated`,
@@ -105,6 +120,7 @@ export async function fetchGitHubRepositories(username: string): Promise<Reposit
       return {
         id: String(repo.id),
         name: repo.name,
+        fullName: repo.full_name,
         description: repo.description ?? "No description provided.",
         language: repo.language ?? "Unknown",
         languageColor: colorFor(repo.language),

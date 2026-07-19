@@ -1,6 +1,7 @@
 export type Repository = {
   id: string;
   name: string;
+  fullName: string;
   description: string;
   language: string;
   languageColor: string;
@@ -18,6 +19,7 @@ export const repositories: Repository[] = [
   {
     id: "orbit",
     name: "orbit-ui",
+    fullName: "demo/orbit-ui",
     description: "A motion system for interfaces that need to feel alive.",
     language: "TypeScript",
     languageColor: "#8b7bff",
@@ -33,6 +35,7 @@ export const repositories: Repository[] = [
   {
     id: "signal",
     name: "signal-engine",
+    fullName: "demo/signal-engine",
     description: "Real-time event infrastructure built for graceful scale.",
     language: "Rust",
     languageColor: "#ff8f63",
@@ -48,6 +51,7 @@ export const repositories: Repository[] = [
   {
     id: "atlas",
     name: "atlas",
+    fullName: "demo/atlas",
     description: "A tactile map of places, paths, and local notes.",
     language: "Swift",
     languageColor: "#f7b54c",
@@ -63,6 +67,7 @@ export const repositories: Repository[] = [
   {
     id: "lumen",
     name: "lumen-labs",
+    fullName: "demo/lumen-labs",
     description: "Tiny experiments in light, color, and the browser.",
     language: "JavaScript",
     languageColor: "#f4e05b",
@@ -78,6 +83,7 @@ export const repositories: Repository[] = [
   {
     id: "archive",
     name: "archive-2019",
+    fullName: "demo/archive-2019",
     description: "An early command-line companion, preserved in ice.",
     language: "Python",
     languageColor: "#6ec5ff",
