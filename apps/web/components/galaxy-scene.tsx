@@ -1,6 +1,6 @@
 "use client";
 
-import { Billboard, Float, Line, Sparkles, Stars } from "@react-three/drei";
+import { Billboard, Float, Line, OrbitControls, Sparkles, Stars } from "@react-three/drei";
 import { Canvas, type ThreeEvent, useFrame, useThree } from "@react-three/fiber";
 import { Bloom, EffectComposer, Noise, Vignette } from "@react-three/postprocessing";
 import { BlendFunction } from "postprocessing";
@@ -30,13 +30,14 @@ function CameraRig({ entered, selectedId, reducedMotion, repositories }: Pick<Ga
   const target = useMemo(() => new Vector3(), []);
 
   useFrame((state, delta) => {
+    if (entered) return;
     const selectedIndex = repositories.findIndex((repository) => repository.id === selectedId);
-    const distance = entered ? 15 : 24;
+    const distance = 24;
     target.set(pointer.x * 0.7, pointer.y * 0.35, distance - selectedIndex * 0.08);
     const damping = reducedMotion ? 1 : 1 - Math.exp(-delta * 2.4);
     camera.position.lerp(target, damping);
     camera.lookAt(pointer.x * 0.28, pointer.y * 0.16, 0);
-    camera.rotation.z = MathUtils.lerp(camera.rotation.z, entered ? pointer.x * -0.012 : pointer.x * -0.025, damping);
+    camera.rotation.z = MathUtils.lerp(camera.rotation.z, pointer.x * -0.025, damping);
   });
 
   return null;
@@ -219,6 +220,19 @@ function SceneContent(props: GalaxySceneProps) {
         />
       ))}
       <CameraRig entered={props.entered} selectedId={props.selectedId} reducedMotion={props.reducedMotion} repositories={props.repositories} />
+      {props.entered && (
+        <OrbitControls
+          enableDamping
+          dampingFactor={0.08}
+          enablePan={false}
+          minDistance={8}
+          maxDistance={30}
+          minPolarAngle={Math.PI * 0.2}
+          maxPolarAngle={Math.PI * 0.8}
+          autoRotate={false}
+          makeDefault
+        />
+      )}
       <EffectComposer multisampling={0}>
         <Bloom mipmapBlur intensity={1.45} luminanceThreshold={0.32} luminanceSmoothing={0.5} />
         <Noise opacity={0.025} blendFunction={BlendFunction.SOFT_LIGHT} />
