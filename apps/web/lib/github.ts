@@ -60,9 +60,13 @@ type GitHubRepo = {
   forks_count: number;
   open_issues_count: number;
   updated_at: string;
+  created_at: string;
   size: number;
   archived: boolean;
   fork: boolean;
+  topics: string[];
+  license: { key: string; name: string } | null;
+  homepage: string | null;
 };
 
 export type GitHubProfile = {
@@ -73,7 +77,152 @@ export type GitHubProfile = {
   followers: number;
   following: number;
   bio: string | null;
+  created_at: string;
+  company: string | null;
+  location: string | null;
+  blog: string | null;
 };
+
+export type RatingCategory = {
+  key: string;
+  label: string;
+  score: number;
+  max: number;
+  detail: string;
+};
+
+export type ProfileRating = {
+  overall: number;
+  grade: string;
+  verdict: string;
+  categories: RatingCategory[];
+  stats: {
+    totalStars: number;
+    totalForks: number;
+    languages: string[];
+    accountAgeDays: number;
+    avgRepoAgeDays: number;
+    activeRepos: number;
+    archivedRepos: number;
+    reposWithDescription: number;
+    reposWithLicense: number;
+    reposWithHomepage: number;
+    reposWithTopics: number;
+    topLanguage: string;
+    longestStreak: string;
+  };
+};
+
+function gradeFor(score: number): string {
+  if (score >= 90) return "S";
+  if (score >= 80) return "A";
+  if (score >= 70) return "B";
+  if (score >= 60) return "C";
+  if (score >= 50) return "D";
+  return "E";
+}
+
+function verdictFor(score: number, login: string): string {
+  if (score >= 90) return `${login} is a powerhouse developer with exceptional across-the-board metrics.`;
+  if (score >= 80) return `${login} shows strong engineering habits with high impact and consistency.`;
+  if (score >= 70) return `${login} is a solid developer with well-maintained projects and good diversity.`;
+  if (score >= 60) return `${login} has a healthy portfolio with room to grow in impact and documentation.`;
+  if (score >= 50) return `${login} is building steadily — more activity and polish would boost the score.`;
+  return `${login} is getting started — more repos, stars, and documentation will raise this rating.`;
+}
+
+export function calculateProfileRating(
+  profile: GitHubProfile,
+  rawRepos: GitHubRepo[],
+): ProfileRating {
+  const repos = rawRepos.filter((r) => !r.fork);
+  const now = Date.now();
+  const accountAgeDays = (now - new Date(profile.created_at).getTime()) / 86_400_000;
+
+  const totalStars = repos.reduce((sum, r) => sum + r.stargazers_count, 0);
+  const totalForks = repos.reduce((sum, r) => sum + r.forks_count, 0);
+  const languages = [...new Set(repos.map((r) => r.language).filter(Boolean))] as string[];
+  const activeRepos = repos.filter((r) => !r.archived && (now - new Date(r.updated_at).getTime()) / 86_400_000 < 180).length;
+  const archivedRepos = repos.filter((r) => r.archived).length;
+  const reposWithDescription = repos.filter((r) => r.description && r.description.trim().length > 0).length;
+  const reposWithLicense = repos.filter((r) => r.license !== null).length;
+  const reposWithHomepage = repos.filter((r) => r.homepage && r.homepage.trim().length > 0).length;
+  const reposWithTopics = repos.filter((r) => r.topics && r.topics.length > 0).length;
+  const avgRepoAgeDays = repos.length > 0
+    ? repos.reduce((sum, r) => sum + (now - new Date(r.created_at).getTime()) / 86_400_000, 0) / repos.length
+    : 0;
+
+  const langCounts: Record<string, number> = {};
+  for (const r of repos) {
+    if (r.language) langCounts[r.language] = (langCounts[r.language] ?? 0) + 1;
+  }
+  const topLanguage = Object.entries(langCounts).sort((a, b) => b[1] - a[1])[0]?.[0] ?? "Unknown";
+
+  // 1. Productivity (0–20): repo count relative to account age
+  const reposPerMonth = repos.length / Math.max(accountAgeDays / 30, 1);
+  const productivityScore = Math.min(20, Math.round(reposPerMonth * 6 + repos.length * 0.5));
+
+  // 2. Impact (0–20): stars + forks + followers
+  const impactScore = Math.min(20, Math.round(
+    Math.log10(Math.max(totalStars, 1)) * 5 +
+    Math.log10(Math.max(totalForks, 1)) * 2 +
+    Math.log10(Math.max(profile.followers, 1)) * 3,
+  ));
+
+  // 3. Diversity (0–15): distinct languages
+  const diversityScore = Math.min(15, Math.round(languages.length * 2.5));
+
+  // 4. Activity (0–15): ratio of recently-updated repos
+  const activityRatio = repos.length > 0 ? activeRepos / repos.length : 0;
+  const activityScore = Math.round(activityRatio * 15);
+
+  // 5. Documentation (0–15): descriptions, licenses, homepages, topics
+  const descRatio = repos.length > 0 ? reposWithDescription / repos.length : 0;
+  const licenseRatio = repos.length > 0 ? reposWithLicense / repos.length : 0;
+  const homepageRatio = repos.length > 0 ? reposWithHomepage / repos.length : 0;
+  const topicsRatio = repos.length > 0 ? reposWithTopics / repos.length : 0;
+  const documentationScore = Math.round((descRatio * 6 + licenseRatio * 4 + homepageRatio * 2.5 + topicsRatio * 2.5));
+
+  // 6. Consistency (0–15): account age + spread of repo creation
+  const consistencyScore = Math.min(15, Math.round(
+    Math.min(accountAgeDays / 365, 5) * 2 +
+    (repos.length > 0 && avgRepoAgeDays > 365 ? 3 : 0) +
+    (repos.length >= 5 ? 2 : 0),
+  ));
+
+  const overall = productivityScore + impactScore + diversityScore + activityScore + documentationScore + consistencyScore;
+
+  const categories: RatingCategory[] = [
+    { key: "productivity", label: "Productivity", score: productivityScore, max: 20, detail: `${repos.length} original repos over ${Math.round(accountAgeDays / 30)} months (${reposPerMonth.toFixed(1)}/month)` },
+    { key: "impact", label: "Impact", score: impactScore, max: 20, detail: `${totalStars} stars, ${totalForks} forks, ${profile.followers} followers` },
+    { key: "diversity", label: "Diversity", score: diversityScore, max: 15, detail: `${languages.length} languages — top: ${topLanguage}` },
+    { key: "activity", label: "Activity", score: activityScore, max: 15, detail: `${activeRepos} active, ${archivedRepos} archived out of ${repos.length}` },
+    { key: "documentation", label: "Documentation", score: documentationScore, max: 15, detail: `${reposWithDescription} descriptions, ${reposWithLicense} licenses, ${reposWithHomepage} homepages, ${reposWithTopics} with topics` },
+    { key: "consistency", label: "Consistency", score: consistencyScore, max: 15, detail: `${Math.round(accountAgeDays / 365)}y on GitHub, avg repo age ${Math.round(avgRepoAgeDays / 365)}y` },
+  ];
+
+  return {
+    overall,
+    grade: gradeFor(overall),
+    verdict: verdictFor(overall, profile.login),
+    categories,
+    stats: {
+      totalStars,
+      totalForks,
+      languages,
+      accountAgeDays: Math.round(accountAgeDays),
+      avgRepoAgeDays: Math.round(avgRepoAgeDays),
+      activeRepos,
+      archivedRepos,
+      reposWithDescription,
+      reposWithLicense,
+      reposWithHomepage,
+      reposWithTopics,
+      topLanguage,
+      longestStreak: "—",
+    },
+  };
+}
 
 export async function fetchGitHubProfile(username: string): Promise<GitHubProfile> {
   const response = await fetch(`https://api.github.com/users/${encodeURIComponent(username)}`, {
@@ -98,15 +247,15 @@ export async function fetchGitHubReadme(owner: string, repo: string): Promise<st
   return data.content;
 }
 
-export async function fetchGitHubRepositories(username: string): Promise<Repository[]> {
+export async function fetchGitHubRepositories(username: string): Promise<{ repos: Repository[]; rawRepos: GitHubRepo[] }> {
   const response = await fetch(
     `https://api.github.com/users/${encodeURIComponent(username)}/repos?per_page=100&sort=updated`,
     { headers: { Accept: "application/vnd.github.v3+json" } },
   );
   if (response.status === 404) throw new Error(`User "${username}" not found on GitHub`);
   if (!response.ok) throw new Error(`GitHub API error: ${response.status}`);
-  const repos = (await response.json()) as GitHubRepo[];
-  return repos
+  const rawRepos = (await response.json()) as GitHubRepo[];
+  const repos = rawRepos
     .filter((repo) => !repo.fork)
     .map((repo, index) => {
       const orbitIndex = index % 5;
@@ -134,4 +283,5 @@ export async function fetchGitHubRepositories(username: string): Promise<Reposit
         orbit: orbitParams.orbit,
       } satisfies Repository;
     });
+  return { repos, rawRepos };
 }

@@ -5,7 +5,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { GalaxyScene } from "./galaxy-scene";
 import { repositories as mockRepos, type Repository } from "../lib/mock-data";
-import { fetchGitHubRepositories, fetchGitHubProfile, fetchGitHubReadme, type GitHubProfile } from "../lib/github";
+import { fetchGitHubRepositories, fetchGitHubProfile, fetchGitHubReadme, calculateProfileRating, type GitHubProfile, type ProfileRating } from "../lib/github";
 
 const statusCopy: Record<Repository["activity"], string> = {
   active: "Live signal",
@@ -62,6 +62,8 @@ export function UniverseExperience() {
   const [readmeContent, setReadmeContent] = useState<string | null>(null);
   const [readmeLoading, setReadmeLoading] = useState(false);
   const [readmeCache, setReadmeCache] = useState<Record<string, string>>({});
+  const [rating, setRating] = useState<ProfileRating | null>(null);
+  const [ratingOpen, setRatingOpen] = useState(false);
   const selected = useMemo(() => repos.find((repository) => repository.id === selectedId) ?? repos[0], [repos, selectedId]);
 
   useEffect(() => {
@@ -79,17 +81,20 @@ export function UniverseExperience() {
     setLoading(true);
     setError(null);
     try {
-      const [profileData, repoData] = await Promise.all([
+      const [profileData, repoResult] = await Promise.all([
         fetchGitHubProfile(trimmed),
         fetchGitHubRepositories(trimmed),
       ]);
+      const repoData = repoResult.repos;
       if (repoData.length === 0) {
         setError(`No public repositories found for "${trimmed}".`);
         setLoading(false);
         return;
       }
+      const ratingData = calculateProfileRating(profileData, repoResult.rawRepos);
       setProfile(profileData);
       setRepos(repoData);
+      setRating(ratingData);
       setSelectedId(repoData[0].id);
       setEntered(true);
     } catch (reason) {
@@ -178,6 +183,49 @@ export function UniverseExperience() {
 
         <div className="universe-hud" aria-hidden={!entered}>
           <div className="hud-heading"><span>Personal universe</span><b>{profile?.name ?? profile?.login ?? "UNKNOWN"}</b><small>{String(repos.length).padStart(2, "0")} repositories in orbit</small></div>
+          {rating && (
+            <button type="button" className="rating-trigger" onClick={() => setRatingOpen((v) => !v)} aria-pressed={ratingOpen}>
+              <span className="rating-grade" data-grade={rating.grade}>{rating.grade}</span>
+              <span className="rating-score"><b>{rating.overall}</b><small>/100</small></span>
+              <span className="rating-label">Profile rating</span>
+              <Icon name="arrow" />
+            </button>
+          )}
+          {rating && ratingOpen && (
+            <aside className="rating-panel" aria-live="polite">
+              <div className="rating-panel-header">
+                <div className="rating-overall">
+                  <span className="rating-big-grade" data-grade={rating.grade}>{rating.grade}</span>
+                  <div><b>{rating.overall}<small>/100</small></b><span>Overall score</span></div>
+                </div>
+                <button type="button" onClick={() => setRatingOpen(false)} aria-label="Close rating"><Icon name="crosshair" /></button>
+              </div>
+              <p className="rating-verdict">{rating.verdict}</p>
+              <div className="rating-categories">
+                {rating.categories.map((cat) => (
+                  <div key={cat.key} className="rating-category">
+                    <div className="rating-cat-header"><span>{cat.label}</span><b>{cat.score}<small>/{cat.max}</small></b></div>
+                    <div className="rating-bar"><div className="rating-bar-fill" style={{ width: `${(cat.score / cat.max) * 100}%` }} /></div>
+                    <p className="rating-cat-detail">{cat.detail}</p>
+                  </div>
+                ))}
+              </div>
+              <div className="rating-stats">
+                <div><span>Total stars</span><b>{rating.stats.totalStars}</b></div>
+                <div><span>Total forks</span><b>{rating.stats.totalForks}</b></div>
+                <div><span>Languages</span><b>{rating.stats.languages.length}</b></div>
+                <div><span>Top language</span><b>{rating.stats.topLanguage}</b></div>
+                <div><span>Active repos</span><b>{rating.stats.activeRepos}</b></div>
+                <div><span>Archived</span><b>{rating.stats.archivedRepos}</b></div>
+                <div><span>With description</span><b>{rating.stats.reposWithDescription}</b></div>
+                <div><span>With license</span><b>{rating.stats.reposWithLicense}</b></div>
+                <div><span>With homepage</span><b>{rating.stats.reposWithHomepage}</b></div>
+                <div><span>With topics</span><b>{rating.stats.reposWithTopics}</b></div>
+                <div><span>Account age</span><b>{Math.round(rating.stats.accountAgeDays / 365)}y</b></div>
+                <div><span>Avg repo age</span><b>{Math.round(rating.stats.avgRepoAgeDays / 365)}y</b></div>
+              </div>
+            </aside>
+          )}
           <aside className="repository-inspector" aria-live="polite">
             <div className="inspector-signal"><i className={selected.activity} /> {statusCopy[selected.activity]}<span>R-{selected.id.slice(0, 3).toUpperCase()}</span></div>
             <h2>{selected.name}</h2>
