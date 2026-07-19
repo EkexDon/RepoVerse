@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { GalaxyScene } from "./galaxy-scene";
 import { repositories as mockRepos, type Repository } from "../lib/mock-data";
 import { fetchGitHubRepositories, fetchGitHubProfile, fetchGitHubReadme, type GitHubProfile } from "../lib/github";
@@ -201,7 +203,21 @@ export function UniverseExperience() {
                 {readmeLoading ? (
                   <p className="readme-loading">Loading README…</p>
                 ) : (
-                  <pre>{readmeContent}</pre>
+                  <div className="readme-markdown">
+                    <ReactMarkdown
+                      remarkPlugins={[remarkGfm]}
+                      components={{
+                        img: ({ src, alt }) => {
+                          if (!src) return null;
+                          const absoluteSrc = src.startsWith("http") ? src : `https://raw.githubusercontent.com/${selected.fullName}/main/${src.replace(/^\.?\//, "")}`;
+                          return <img src={absoluteSrc} alt={alt ?? ""} loading="lazy" />;
+                        },
+                        a: ({ href, children }) => <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>,
+                      }}
+                    >
+                      {readmeContent ?? ""}
+                    </ReactMarkdown>
+                  </div>
                 )}
               </div>
             </aside>
