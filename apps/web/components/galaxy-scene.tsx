@@ -4,7 +4,7 @@ import { Billboard, Float, Line, OrbitControls, Sparkles, Stars } from "@react-t
 import { Canvas, type ThreeEvent, useFrame, useThree } from "@react-three/fiber";
 import { Bloom, EffectComposer, Noise, Vignette } from "@react-three/postprocessing";
 import { BlendFunction } from "postprocessing";
-import { Suspense, useMemo, useRef } from "react";
+import { Suspense, useEffect, useMemo, useRef } from "react";
 import { AdditiveBlending, Color, Group, MathUtils, Mesh, Vector3 } from "three";
 import type { Repository } from "../lib/mock-data";
 
@@ -17,24 +17,52 @@ type GalaxySceneProps = {
   onSelect: (id: string) => void;
 };
 
-const orbitalData = [
-  { radius: 4.6, speed: 0.11, tilt: 0.18, phase: 0.4, scale: 1.05 },
-  { radius: 6.8, speed: -0.075, tilt: -0.3, phase: 2.2, scale: 0.76 },
-  { radius: 8.8, speed: 0.055, tilt: 0.36, phase: 4.1, scale: 0.82 },
-  { radius: 10.7, speed: -0.042, tilt: -0.16, phase: 5.3, scale: 0.57 },
-  { radius: 12.6, speed: 0.03, tilt: 0.22, phase: 3.3, scale: 0.5 }
-];
+const MAX_ORBITS = 30;
 
-function CameraRig({ entered, selectedId, reducedMotion, repositories }: Pick<GalaxySceneProps, "entered" | "selectedId" | "reducedMotion" | "repositories">) {
-  const { camera, pointer } = useThree();
+function generateOrbit(index: number) {
+  const ring = Math.floor(index / 5);
+  const slot = index % 5;
+  const baseRadius = 4.6 + ring * 3.4;
+  const speeds = [0.11, -0.075, 0.055, -0.042, 0.03];
+  const tilts = [0.18, -0.3, 0.36, -0.16, 0.22];
+  const phases = [0.4, 2.2, 4.1, 5.3, 3.3];
+  const scales = [1.05, 0.76, 0.82, 0.57, 0.5];
+  const speedDecay = Math.pow(0.82, ring);
+  return {
+    radius: baseRadius + slot * 0.3,
+    speed: speeds[slot] * speedDecay,
+    tilt: tilts[slot] + ring * 0.04,
+    phase: phases[slot] + ring * 1.7,
+    scale: scales[slot] * Math.pow(0.88, ring),
+  };
+}
+
+const orbitalData = Array.from({ length: MAX_ORBITS }, (_, i) => generateOrbit(i));
+
+function CameraRig({ entered, selectedId, reducedMotion, repositories, planetRefs }: Pick<GalaxySceneProps, "entered" | "selectedId" | "reducedMotion" | "repositories"> & { planetRefs: React.MutableRefObject<Map<string, Group>> }) {
+  const { camera, pointer, controls } = useThree();
   const target = useMemo(() => new Vector3(), []);
+  const lookTarget = useMemo(() => new Vector3(), []);
 
   useFrame((state, delta) => {
-    if (entered) return;
+    const damping = reducedMotion ? 1 : 1 - Math.exp(-delta * 2.4);
+
+    if (entered) {
+      const selectedGroup = planetRefs.current.get(selectedId);
+      if (selectedGroup) {
+        lookTarget.copy(selectedGroup.position);
+        if (controls && "target" in controls) {
+          (controls as { target: Vector3 }).target.lerp(lookTarget, 1 - Math.exp(-delta * 2));
+        } else {
+          camera.lookAt(lookTarget);
+        }
+      }
+      return;
+    }
+
     const selectedIndex = repositories.findIndex((repository) => repository.id === selectedId);
     const distance = 24;
     target.set(pointer.x * 0.7, pointer.y * 0.35, distance - selectedIndex * 0.08);
-    const damping = reducedMotion ? 1 : 1 - Math.exp(-delta * 2.4);
     camera.position.lerp(target, damping);
     camera.lookAt(pointer.x * 0.28, pointer.y * 0.16, 0);
     camera.rotation.z = MathUtils.lerp(camera.rotation.z, pointer.x * -0.025, damping);
@@ -98,13 +126,14 @@ function Satellite({ color, index }: { color: string; index: number }) {
   );
 }
 
-function RepositoryPlanet({ repository, index, selected, paused, reducedMotion, onSelect }: {
+function RepositoryPlanet({ repository, index, selected, paused, reducedMotion, onSelect, planetRefs }: {
   repository: Repository;
   index: number;
   selected: boolean;
   paused: boolean;
   reducedMotion: boolean;
   onSelect: (id: string) => void;
+  planetRefs: React.MutableRefObject<Map<string, Group>>;
 }) {
   const group = useRef<Group>(null);
   const planet = useRef<Mesh>(null);
@@ -113,6 +142,11 @@ function RepositoryPlanet({ repository, index, selected, paused, reducedMotion, 
   const hovered = useRef(false);
   const orbit = orbitalData[index % orbitalData.length];
   const color = useMemo(() => new Color(repository.languageColor), [repository.languageColor]);
+
+  useEffect(() => {
+    if (group.current) planetRefs.current.set(repository.id, group.current);
+    return () => { planetRefs.current.delete(repository.id); };
+  }, [repository.id, planetRefs]);
 
   useFrame((state, delta) => {
     if (!group.current || !planet.current) return;
@@ -198,16 +232,17 @@ function ForgeCore({ paused }: { paused: boolean }) {
 }
 
 function SceneContent(props: GalaxySceneProps) {
+  const planetRefs = useRef(new Map<string, Group>());
   return (
     <>
       <color attach="background" args={["#03040a"]} />
-      <fog attach="fog" args={["#03040a", 11, 32]} />
+      <fog attach="fog" args={["#03040a", 14, 42]} />
       <ambientLight intensity={0.16} />
       <directionalLight position={[6, 7, 9]} color="#9eaeff" intensity={2.8} />
-      <Stars radius={70} depth={38} count={props.reducedMotion ? 500 : 2200} factor={3.2} saturation={0.25} fade speed={props.paused ? 0 : 0.32} />
-      <Sparkles count={props.reducedMotion ? 40 : 180} scale={[30, 16, 18]} size={1.3} speed={props.paused ? 0 : 0.12} color="#6f7dff" opacity={0.35} />
+      <Stars radius={80} depth={42} count={props.reducedMotion ? 500 : 2200} factor={3.2} saturation={0.25} fade speed={props.paused ? 0 : 0.32} />
+      <Sparkles count={props.reducedMotion ? 40 : 180} scale={[34, 20, 22]} size={1.3} speed={props.paused ? 0 : 0.12} color="#6f7dff" opacity={0.35} />
       <ForgeCore paused={props.paused} />
-      {orbitalData.map((orbit, index) => <OrbitPath key={index} radius={orbit.radius} tilt={orbit.tilt} />)}
+      {orbitalData.slice(0, Math.max(5, props.repositories.length)).map((orbit, index) => <OrbitPath key={index} radius={orbit.radius} tilt={orbit.tilt} />)}
       {props.repositories.map((repository, index) => (
         <RepositoryPlanet
           key={repository.id}
@@ -217,18 +252,19 @@ function SceneContent(props: GalaxySceneProps) {
           paused={props.paused}
           reducedMotion={props.reducedMotion}
           onSelect={props.onSelect}
+          planetRefs={planetRefs}
         />
       ))}
-      <CameraRig entered={props.entered} selectedId={props.selectedId} reducedMotion={props.reducedMotion} repositories={props.repositories} />
+      <CameraRig entered={props.entered} selectedId={props.selectedId} reducedMotion={props.reducedMotion} repositories={props.repositories} planetRefs={planetRefs} />
       {props.entered && (
         <OrbitControls
           enableDamping
           dampingFactor={0.08}
           enablePan={false}
-          minDistance={8}
-          maxDistance={30}
-          minPolarAngle={Math.PI * 0.2}
-          maxPolarAngle={Math.PI * 0.8}
+          minDistance={4}
+          maxDistance={35}
+          minPolarAngle={Math.PI * 0.15}
+          maxPolarAngle={Math.PI * 0.85}
           autoRotate={false}
           makeDefault
         />
