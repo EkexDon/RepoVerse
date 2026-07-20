@@ -307,6 +307,12 @@ export async function fetchGitHubRepositories(username: string): Promise<{ repos
         commits: repo.size,
         stars: repo.stargazers_count,
         pullRequests: repo.open_issues_count,
+        forks: repo.forks_count,
+        topics: repo.topics ?? [],
+        license: repo.license?.name ?? null,
+        homepage: repo.homepage,
+        createdAt: repo.created_at,
+        archived: repo.archived,
         activity: repo.archived ? "frozen" : activityFor(repo.updated_at),
         size: sizeFor(repo.stargazers_count),
         x: orbitParams.x,
@@ -315,4 +321,106 @@ export async function fetchGitHubRepositories(username: string): Promise<{ repos
       } satisfies Repository;
     });
   return { repos, rawRepos };
+}
+
+export type RepositoryLanguage = {
+  name: string;
+  bytes: number;
+  percentage: number;
+  color: string;
+};
+
+export type RepositoryTechnology = {
+  name: string;
+  category: "framework" | "library" | "tooling" | "runtime" | "platform";
+};
+
+type GitHubContentEntry = {
+  name: string;
+  path: string;
+  type: "file" | "dir";
+  download_url: string | null;
+};
+
+export async function fetchRepositoryLanguages(owner: string, repo: string): Promise<RepositoryLanguage[]> {
+  const response = await fetch(
+    `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/languages`,
+    { headers: { Accept: "application/vnd.github.v3+json" } },
+  );
+  if (!response.ok) throw new Error(`GitHub languages API error: ${response.status}`);
+  const data = (await response.json()) as Record<string, number>;
+  const total = Object.values(data).reduce((sum, bytes) => sum + bytes, 0);
+  return Object.entries(data)
+    .map(([name, bytes]) => ({
+      name,
+      bytes,
+      percentage: total > 0 ? (bytes / total) * 100 : 0,
+      color: colorFor(name),
+    }))
+    .sort((a, b) => b.bytes - a.bytes);
+}
+
+const dependencyTechnologies: Record<string, RepositoryTechnology> = {
+  next: { name: "Next.js", category: "framework" },
+  react: { name: "React", category: "library" },
+  vue: { name: "Vue", category: "framework" },
+  svelte: { name: "Svelte", category: "framework" },
+  angular: { name: "Angular", category: "framework" },
+  express: { name: "Express", category: "framework" },
+  fastify: { name: "Fastify", category: "framework" },
+  hono: { name: "Hono", category: "framework" },
+  three: { name: "Three.js", category: "library" },
+  "@react-three/fiber": { name: "React Three Fiber", category: "library" },
+  tailwindcss: { name: "Tailwind CSS", category: "tooling" },
+  typescript: { name: "TypeScript", category: "tooling" },
+  vite: { name: "Vite", category: "tooling" },
+  webpack: { name: "Webpack", category: "tooling" },
+  prisma: { name: "Prisma", category: "tooling" },
+  mongoose: { name: "Mongoose", category: "library" },
+  "@supabase/supabase-js": { name: "Supabase", category: "platform" },
+  firebase: { name: "Firebase", category: "platform" },
+  jest: { name: "Jest", category: "tooling" },
+  vitest: { name: "Vitest", category: "tooling" },
+  playwright: { name: "Playwright", category: "tooling" },
+  electron: { name: "Electron", category: "runtime" },
+};
+
+export async function fetchRepositoryTechStack(owner: string, repo: string): Promise<RepositoryTechnology[]> {
+  const response = await fetch(
+    `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents`,
+    { headers: { Accept: "application/vnd.github.v3+json" } },
+  );
+  if (!response.ok) throw new Error(`GitHub contents API error: ${response.status}`);
+  const entries = (await response.json()) as GitHubContentEntry[];
+  const names = new Set(entries.map((entry) => entry.name.toLowerCase()));
+  const technologies = new Map<string, RepositoryTechnology>();
+
+  const add = (technology: RepositoryTechnology) => technologies.set(technology.name, technology);
+  if (names.has("cargo.toml")) add({ name: "Rust / Cargo", category: "runtime" });
+  if (names.has("go.mod")) add({ name: "Go Modules", category: "runtime" });
+  if (names.has("requirements.txt") || names.has("pyproject.toml")) add({ name: "Python", category: "runtime" });
+  if (names.has("dockerfile") || names.has("docker-compose.yml") || names.has("compose.yml")) add({ name: "Docker", category: "platform" });
+  if (names.has("terraform.tf") || names.has("main.tf")) add({ name: "Terraform", category: "platform" });
+  if (names.has("gemfile")) add({ name: "Ruby / Bundler", category: "runtime" });
+  if (names.has("composer.json")) add({ name: "PHP / Composer", category: "runtime" });
+
+  const packageEntry = entries.find((entry) => entry.name.toLowerCase() === "package.json" && entry.download_url);
+  if (packageEntry?.download_url) {
+    const packageResponse = await fetch(packageEntry.download_url);
+    if (packageResponse.ok) {
+      const packageJson = (await packageResponse.json()) as {
+        dependencies?: Record<string, string>;
+        devDependencies?: Record<string, string>;
+        engines?: Record<string, string>;
+      };
+      const dependencies = { ...packageJson.dependencies, ...packageJson.devDependencies };
+      for (const dependency of Object.keys(dependencies)) {
+        const technology = dependencyTechnologies[dependency];
+        if (technology) add(technology);
+      }
+      if (packageJson.engines?.node) add({ name: "Node.js", category: "runtime" });
+    }
+  }
+
+  return [...technologies.values()];
 }

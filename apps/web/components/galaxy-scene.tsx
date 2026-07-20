@@ -144,8 +144,9 @@ function RepositoryPlanet({ repository, index, selected, paused, reducedMotion, 
   const color = useMemo(() => new Color(repository.languageColor), [repository.languageColor]);
 
   useEffect(() => {
-    if (group.current) planetRefs.current.set(repository.id, group.current);
-    return () => { planetRefs.current.delete(repository.id); };
+    const refs = planetRefs.current;
+    if (group.current) refs.set(repository.id, group.current);
+    return () => { refs.delete(repository.id); };
   }, [repository.id, planetRefs]);
 
   useFrame((state, delta) => {

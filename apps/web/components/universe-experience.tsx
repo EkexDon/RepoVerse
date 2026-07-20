@@ -5,7 +5,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { GalaxyScene } from "./galaxy-scene";
 import { repositories as mockRepos, type Repository } from "../lib/mock-data";
-import { fetchGitHubRepositories, fetchGitHubProfile, fetchGitHubReadme, calculateProfileRating, type GitHubProfile, type ProfileRating } from "../lib/github";
+import { fetchGitHubRepositories, fetchGitHubProfile, fetchGitHubReadme, fetchRepositoryLanguages, fetchRepositoryTechStack, calculateProfileRating, type GitHubProfile, type ProfileRating, type RepositoryLanguage, type RepositoryTechnology } from "../lib/github";
 
 const statusCopy: Record<Repository["activity"], string> = {
   active: "Live signal",
@@ -64,7 +64,10 @@ export function UniverseExperience() {
   const [readmeCache, setReadmeCache] = useState<Record<string, string>>({});
   const [rating, setRating] = useState<ProfileRating | null>(null);
   const [ratingOpen, setRatingOpen] = useState(false);
+  const [analysisCache, setAnalysisCache] = useState<Record<string, { languages: RepositoryLanguage[]; technologies: RepositoryTechnology[] }>>({});
+  const [analysisLoading, setAnalysisLoading] = useState(false);
   const selected = useMemo(() => repos.find((repository) => repository.id === selectedId) ?? repos[0], [repos, selectedId]);
+  const selectedAnalysis = analysisCache[selected.fullName];
 
   useEffect(() => {
     const query = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -73,6 +76,42 @@ export function UniverseExperience() {
     query.addEventListener("change", update);
     return () => query.removeEventListener("change", update);
   }, []);
+
+  useEffect(() => {
+    if (!selected?.fullName || analysisCache[selected.fullName]) return;
+    const [owner, repo] = selected.fullName.split("/");
+    if (!owner || !repo) return;
+    if (owner === "demo") {
+      setAnalysisCache((previous) => ({
+        ...previous,
+        [selected.fullName]: {
+          languages: [{ name: selected.language, bytes: 1, percentage: 100, color: selected.languageColor }],
+          technologies: [],
+        },
+      }));
+      return;
+    }
+
+    let active = true;
+    setAnalysisLoading(true);
+    Promise.allSettled([
+      fetchRepositoryLanguages(owner, repo),
+      fetchRepositoryTechStack(owner, repo),
+    ]).then(([languagesResult, technologiesResult]) => {
+      if (!active) return;
+      setAnalysisCache((previous) => ({
+        ...previous,
+        [selected.fullName]: {
+          languages: languagesResult.status === "fulfilled" ? languagesResult.value : [],
+          technologies: technologiesResult.status === "fulfilled" ? technologiesResult.value : [],
+        },
+      }));
+    }).finally(() => {
+      if (active) setAnalysisLoading(false);
+    });
+
+    return () => { active = false; };
+  }, [selected, analysisCache]);
 
   const handleFetch = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -227,18 +266,57 @@ export function UniverseExperience() {
             </aside>
           )}
           <aside className="repository-inspector" aria-live="polite">
-            <div className="inspector-signal"><i className={selected.activity} /> {statusCopy[selected.activity]}<span>R-{selected.id.slice(0, 3).toUpperCase()}</span></div>
-            <h2>{selected.name}</h2>
-            <p>{selected.description}</p>
-            <div className="language"><i style={{ backgroundColor: selected.languageColor }} />{selected.language}</div>
-            <dl>
-              <div><dt>Commits</dt><dd>{selected.commits}</dd></div>
-              <div><dt>Stars</dt><dd>{selected.stars}</dd></div>
-              <div><dt>Pull requests</dt><dd>{selected.pullRequests}</dd></div>
-            </dl>
-            <div className="inspector-actions">
-              <button type="button" onClick={openReadme} aria-pressed={readmeOpen}>README <Icon name="arrow" /></button>
-              <button type="button">Enter repository <Icon name="arrow" /></button>
+            <div className="inspector-scroll">
+              <div className="inspector-signal"><i className={selected.activity} /> {statusCopy[selected.activity]}<span>R-{selected.id.slice(0, 3).toUpperCase()}</span></div>
+              <div className="inspector-title-row">
+                <h2>{selected.name}</h2>
+                {selected.archived && <span className="archived-badge">Archived</span>}
+              </div>
+              <p>{selected.description}</p>
+              <div className="repository-meta">
+                <span><i style={{ backgroundColor: selected.languageColor }} />{selected.language}</span>
+                <span>{selected.license ?? "No license"}</span>
+                <span>Created {new Date(selected.createdAt).getFullYear()}</span>
+              </div>
+              {selected.topics.length > 0 && (
+                <div className="topic-list">
+                  {selected.topics.slice(0, 6).map((topic) => <span key={topic}>{topic}</span>)}
+                </div>
+              )}
+              <dl>
+                <div><dt>Repo size</dt><dd>{selected.commits}</dd></div>
+                <div><dt>Stars</dt><dd>{selected.stars}</dd></div>
+                <div><dt>Forks</dt><dd>{selected.forks}</dd></div>
+                <div><dt>Open issues</dt><dd>{selected.pullRequests}</dd></div>
+              </dl>
+              <section className="repo-analysis" aria-label="Repository analysis">
+                <div className="analysis-heading"><span>Language composition</span>{analysisLoading && <small>Scanning…</small>}</div>
+                {selectedAnalysis?.languages.length ? (
+                  <>
+                    <div className="language-bar" aria-label="Language percentages">
+                      {selectedAnalysis.languages.map((language) => (
+                        <i key={language.name} style={{ width: `${language.percentage}%`, backgroundColor: language.color }} title={`${language.name} ${language.percentage.toFixed(1)}%`} />
+                      ))}
+                    </div>
+                    <div className="language-legend">
+                      {selectedAnalysis.languages.slice(0, 6).map((language) => (
+                        <span key={language.name}><i style={{ backgroundColor: language.color }} />{language.name}<b>{language.percentage.toFixed(language.percentage < 1 ? 1 : 0)}%</b></span>
+                      ))}
+                    </div>
+                  </>
+                ) : !analysisLoading && <p className="analysis-empty">No language data available.</p>}
+                <div className="analysis-heading tech-heading"><span>Detected stack</span></div>
+                {selectedAnalysis?.technologies.length ? (
+                  <div className="technology-list">
+                    {selectedAnalysis.technologies.map((technology) => <span key={technology.name} data-category={technology.category}>{technology.name}<small>{technology.category}</small></span>)}
+                  </div>
+                ) : !analysisLoading && <p className="analysis-empty">No recognized manifest technologies found.</p>}
+              </section>
+              <div className="inspector-actions">
+                <button type="button" onClick={openReadme} aria-pressed={readmeOpen}>README <Icon name="arrow" /></button>
+                <a href={`https://github.com/${selected.fullName}`} target="_blank" rel="noopener noreferrer">GitHub <Icon name="arrow" /></a>
+                {selected.homepage && <a href={selected.homepage} target="_blank" rel="noopener noreferrer">Live site <Icon name="arrow" /></a>}
+              </div>
             </div>
           </aside>
           {readmeOpen && (

@@ -8,6 +8,12 @@ export type Repository = {
   commits: number;
   stars: number;
   pullRequests: number;
+  forks: number;
+  topics: string[];
+  license: string | null;
+  homepage: string | null;
+  createdAt: string;
+  archived: boolean;
   activity: "active" | "steady" | "frozen";
   size: "large" | "medium" | "small";
   x: number;
@@ -26,6 +32,12 @@ export const repositories: Repository[] = [
     commits: 248,
     stars: 892,
     pullRequests: 34,
+    forks: 126,
+    topics: ["react", "animation", "design-system"],
+    license: "MIT License",
+    homepage: "https://example.com/orbit-ui",
+    createdAt: "2022-03-14T00:00:00Z",
+    archived: false,
     activity: "active",
     size: "large",
     x: 53,
@@ -42,6 +54,12 @@ export const repositories: Repository[] = [
     commits: 192,
     stars: 438,
     pullRequests: 21,
+    forks: 58,
+    topics: ["rust", "events", "infrastructure"],
+    license: "Apache License 2.0",
+    homepage: null,
+    createdAt: "2021-08-09T00:00:00Z",
+    archived: false,
     activity: "active",
     size: "medium",
     x: 27,
@@ -58,6 +76,12 @@ export const repositories: Repository[] = [
     commits: 136,
     stars: 216,
     pullRequests: 18,
+    forks: 31,
+    topics: ["swift", "maps", "ios"],
+    license: "MIT License",
+    homepage: "https://example.com/atlas",
+    createdAt: "2020-11-22T00:00:00Z",
+    archived: false,
     activity: "steady",
     size: "medium",
     x: 78,
@@ -74,6 +98,12 @@ export const repositories: Repository[] = [
     commits: 89,
     stars: 124,
     pullRequests: 12,
+    forks: 17,
+    topics: ["javascript", "webgl", "creative-coding"],
+    license: null,
+    homepage: null,
+    createdAt: "2023-01-05T00:00:00Z",
+    archived: false,
     activity: "steady",
     size: "small",
     x: 18,
@@ -90,6 +120,12 @@ export const repositories: Repository[] = [
     commits: 44,
     stars: 31,
     pullRequests: 4,
+    forks: 5,
+    topics: ["python", "cli"],
+    license: "MIT License",
+    homepage: null,
+    createdAt: "2019-04-18T00:00:00Z",
+    archived: true,
     activity: "frozen",
     size: "small",
     x: 83,
